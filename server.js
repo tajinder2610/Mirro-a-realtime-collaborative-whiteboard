@@ -44,5 +44,21 @@ app.post('/api/login', wrap(async (req, res) => {
   res.json({ token: sign({ uid: String(u._id), name: u.email }) });
 }));
 
+async function newBoard(owner) {
+  const _id = crypto.randomUUID();
+  await col('boards').insertOne({ _id, owner, at: new Date() });
+  return _id;
+}
+app.post('/api/boards', auth(), wrap(async (req, res) => {
+  if (!req.u.uid) return res.status(403).json({ error: 'account token required' });
+  const b = await newBoard(req.u.uid);
+  res.json({ board_id: b, token: sign({ b, role: 'owner', name: req.u.name }) });
+}));
+app.post('/api/boards/:id/share', auth(['owner']), (req, res) => {
+  const { role } = req.body;
+  if (!['editor', 'commenter', 'viewer'].includes(role)) return res.status(400).json({ error: 'bad role' });
+  res.json({ token: sign({ b: req.params.id, role, name: 'guest-' + role }) });
+});
+
 app.use(express.static('client/dist'));
 app.listen(PORT, () => console.log('Mirro on ' + PORT));
