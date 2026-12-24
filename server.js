@@ -18,6 +18,16 @@ const sign = p => jwt.sign(p, JWT_SECRET, { expiresIn: '7d' });
 const verify = t => jwt.verify(t, JWT_SECRET, { algorithms: ['HS256'] });
 const canWrite = r => r === 'owner' || r === 'editor';
 
+const hp = Server.configure({
+  quiet: true,
+  async onAuthenticate({ token, documentName, connection }) {
+    const u = verify(token);
+    if (u.b !== documentName) throw new Error('forbidden');
+    if (!canWrite(u.role)) connection.readOnly = true;
+    return { user: u };
+  }
+});
+
 const app = express();
 app.use(express.json({ limit: '100kb' }));
 const wrap = f => (req, res) => f(req, res).catch(e => { console.error(e.message); res.status(500).json({ error: 'server error' }); });
@@ -61,4 +71,9 @@ app.post('/api/boards/:id/share', auth(['owner']), (req, res) => {
 });
 
 app.use(express.static('client/dist'));
-app.listen(PORT, () => console.log('Mirro on ' + PORT));
+const server = http.createServer(app), wss = new WebSocketServer({ noServer: true });
+server.on('upgrade', (req, socket, head) => {
+  if (!req.url.startsWith('/ws')) return socket.destroy();
+  wss.handleUpgrade(req, socket, head, ws => hp.handleConnection(ws, req));
+});
+server.listen(PORT, () => console.log('Mirro on ' + PORT));
