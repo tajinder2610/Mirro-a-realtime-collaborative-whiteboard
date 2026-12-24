@@ -92,6 +92,42 @@ app.post('/api/boards/:id/share', auth(['owner']), (req, res) => {
   res.json({ token: sign({ b: req.params.id, role, name: 'guest-' + role }) });
 });
 
+async function withDoc(id, fn) {
+  const c = await hp.openDirectConnection(id, {});
+  try { let out; await c.transact(d => { out = fn(d.getMap('objects')); }); return out; }
+  finally { await c.disconnect(); }
+}
+const TYPES = ['sticky', 'rect', 'ellipse', 'text', 'connector', 'frame'];
+function clean(body) {
+  const o = {};
+  for (const [k, v] of Object.entries(body || {})) {
+    if ((k === 'type' && TYPES.includes(v)) || (['x', 'y', 'w', 'h'].includes(k) && Number.isFinite(v)) || (k === 'text' && typeof v === 'string')) o[k] = v;
+    else return null;
+  }
+  return o;
+}
+const all = ['owner', 'editor', 'commenter', 'viewer'], writers = ['owner', 'editor'];
+app.get('/api/boards/:id/objects', auth(all), wrap(async (req, res) => {
+  res.json({ objects: await withDoc(req.params.id, m => Object.entries(m.toJSON()).map(([id, o]) => ({ id, ...o }))) });
+}));
+app.post('/api/boards/:id/objects', auth(writers), wrap(async (req, res) => {
+  const o = clean(req.body);
+  if (!o?.type) return res.status(400).json({ error: 'invalid object' });
+  const id = crypto.randomUUID();
+  await withDoc(req.params.id, m => m.set(id, new Y.Map(Object.entries({ x: 0, y: 0, w: 160, h: 120, text: '', ...o }))));
+  res.status(201).json({ id });
+}));
+app.patch('/api/boards/:id/objects/:oid', auth(writers), wrap(async (req, res) => {
+  const o = clean(req.body);
+  if (!o) return res.status(400).json({ error: 'invalid fields' });
+  const found = await withDoc(req.params.id, m => {
+    const t = m.get(req.params.oid);
+    if (t) for (const [k, v] of Object.entries(o)) t.set(k, v);
+    return !!t;
+  });
+  res.status(found ? 200 : 404).json(found ? { id: req.params.oid } : { error: 'not found' });
+}));
+
 app.use(express.static('client/dist'));
 const server = http.createServer(app), wss = new WebSocketServer({ noServer: true });
 server.on('upgrade', (req, socket, head) => {
