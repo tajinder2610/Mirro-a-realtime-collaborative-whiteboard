@@ -27,5 +27,22 @@ const auth = roles => (req, res, next) => {
   if (roles && (req.u.b !== req.params.id || !roles.includes(req.u.role))) return res.status(403).json({ error: 'forbidden' });
   next();
 };
+const hash = (pw, salt) => crypto.scryptSync(pw, salt, 32);
+const creds = b => typeof b?.email === 'string' && typeof b?.password === 'string' && b.password.length >= 8;
+
+app.post('/api/register', wrap(async (req, res) => {
+  if (!creds(req.body)) return res.status(400).json({ error: 'email and password (8+ characters) required' });
+  const email = req.body.email.toLowerCase(), salt = crypto.randomBytes(16);
+  try {
+    const r = await col('users').insertOne({ email, salt: salt.toString('hex'), hash: hash(req.body.password, salt).toString('hex') });
+    res.json({ token: sign({ uid: String(r.insertedId), name: email }) });
+  } catch (e) { if (e.code !== 11000) throw e; res.status(409).json({ error: 'email already registered' }); }
+}));
+app.post('/api/login', wrap(async (req, res) => {
+  const u = creds(req.body) && await col('users').findOne({ email: req.body.email.toLowerCase() });
+  if (!u || !crypto.timingSafeEqual(hash(req.body.password, Buffer.from(u.salt, 'hex')), Buffer.from(u.hash, 'hex'))) return res.status(401).json({ error: 'invalid credentials' });
+  res.json({ token: sign({ uid: String(u._id), name: u.email }) });
+}));
+
 app.use(express.static('client/dist'));
 app.listen(PORT, () => console.log('Mirro on ' + PORT));
