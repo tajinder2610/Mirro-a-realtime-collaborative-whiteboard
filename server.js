@@ -18,6 +18,13 @@ const sign = p => jwt.sign(p, JWT_SECRET, { expiresIn: '7d' });
 const verify = t => jwt.verify(t, JWT_SECRET, { algorithms: ['HS256'] });
 const canWrite = r => r === 'owner' || r === 'editor';
 
+let pending = [];
+async function flush() {
+  const batch = pending; pending = [];
+  if (batch.length) await col('updates').insertMany(batch).catch(e => { pending = batch.concat(pending); console.error(e.message); });
+}
+setInterval(flush, 1000);
+
 const hp = Server.configure({
   quiet: true,
   async onAuthenticate({ token, documentName, connection }) {
@@ -25,6 +32,21 @@ const hp = Server.configure({
     if (u.b !== documentName) throw new Error('forbidden');
     if (!canWrite(u.role)) connection.readOnly = true;
     return { user: u };
+  },
+  async onLoadDocument({ documentName, document }) {
+    const snap = await col('snapshots').findOne({ _id: documentName });
+    if (snap) Y.applyUpdate(document, snap.data.buffer);
+    for await (const u of col('updates').find({ doc: documentName }).sort({ _id: 1 })) Y.applyUpdate(document, u.data.buffer);
+  },
+  async onChange({ documentName, update }) { pending.push({ _id: new ObjectId(), doc: documentName, data: new Binary(update) }); },
+  async onStoreDocument({ documentName, document }) {
+    await flush();
+    const cut = ObjectId.createFromTime(Math.floor(Date.now() / 1000) - 10);
+    const data = new Binary(Y.encodeStateAsUpdate(document));
+    await col('snapshots').updateOne({ _id: documentName }, { $set: { data, at: new Date() } }, { upsert: true });
+    const last = await col('versions').findOne({ board: documentName }, { sort: { at: -1 } });
+    if (!last || Date.now() - last.at > 300000) await col('versions').insertOne({ board: documentName, objects: document.getMap('objects').toJSON(), at: new Date() });
+    await col('updates').deleteMany({ doc: documentName, _id: { $lt: cut } });
   }
 });
 
