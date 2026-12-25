@@ -6,6 +6,7 @@ import * as Y from 'yjs';
 import { MongoClient, ObjectId, Binary } from 'mongodb';
 import { WebSocketServer } from 'ws';
 import { Server } from '@hocuspocus/server';
+import { Redis } from '@hocuspocus/extension-redis';
 import ai from './ai.js';
 import features from './features.js';
 
@@ -27,8 +28,10 @@ async function flush() {
 }
 setInterval(flush, 1000);
 
+const redis = process.env.REDIS_URL && new URL(process.env.REDIS_URL);
 const hp = Server.configure({
   quiet: true,
+  extensions: redis ? [new Redis({ host: redis.hostname, port: Number(redis.port || 6379), options: { username: redis.username || undefined, password: decodeURIComponent(redis.password) || undefined, tls: redis.protocol === 'rediss:' ? {} : undefined } })] : [],
   async onAuthenticate({ token, documentName, connection }) {
     const u = verify(token);
     if (u.b !== documentName) throw new Error('forbidden');
