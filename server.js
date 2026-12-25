@@ -92,6 +92,16 @@ app.post('/api/boards/:id/share', auth(['owner']), (req, res) => {
   res.json({ token: sign({ b: req.params.id, role, name: 'guest-' + role }) });
 });
 
+if (process.env.ENABLE_EVAL_HOOKS === 'true') app.post('/api/eval/session', wrap(async (req, res) => {
+  const b = await newBoard('eval'), out = { board_id: b };
+  for (const role of ['owner', 'editor', 'commenter', 'viewer']) {
+    const email = `${role}-${b.slice(0, 8)}@eval.local`;
+    await col('users').insertOne({ email });
+    out[role + '_token'] = sign({ b, role, name: email });
+  }
+  res.json(out);
+}));
+
 async function withDoc(id, fn) {
   const c = await hp.openDirectConnection(id, {});
   try { let out; await c.transact(d => { out = fn(d.getMap('objects')); }); return out; }
