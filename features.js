@@ -71,4 +71,9 @@ export default function features({ app, col, auth, wrap, withDoc, sign, writers,
     });
     res.json({ ok: true });
   }));
+  app.post('/api/boards/:id/name', auth(all), (req, res) => {
+    if (!str(req.body.name, 40)) return deny(res, 400, 'name required');
+    res.json({ token: sign({ b: req.params.id, role: req.u.role, name: req.body.name.trim() }) });
+  });
+
 }
