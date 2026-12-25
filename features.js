@@ -43,4 +43,15 @@ export default function features({ app, col, auth, wrap, withDoc, sign, writers,
     role ? res.json({ token: sign({ b: b._id, role, name: req.u.name }) }) : deny(res);
   }));
 
+  app.get('/api/boards/:id/comments', auth(all), wrap(async (req, res) => {
+    res.json({ comments: await col('comments').find({ board: req.params.id }).sort({ _id: 1 }).toArray() });
+  }));
+  app.post('/api/boards/:id/comments', auth([...writers, 'commenter']), wrap(async (req, res) => {
+    const { oid, text, parent = null } = req.body;
+    if (!str(text, 2000) || !str(oid, 64)) return deny(res, 400, 'invalid comment');
+    const mentions = [...text.matchAll(/@([\w.+-]+(?:@[\w.-]+)?)/g)].map(m => m[1]);
+    await col('comments').insertOne({ board: req.params.id, oid, parent: parent && String(parent), text, by: req.u.name, mentions });
+    res.status(201).json({ mentions });
+  }));
+
 }
