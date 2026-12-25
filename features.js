@@ -1,0 +1,46 @@
+import crypto from 'node:crypto';
+import * as Y from 'yjs';
+import { ObjectId } from 'mongodb';
+
+export default function features({ app, col, auth, wrap, withDoc, sign, writers, all }) {
+  const account = (req, res, next) => req.u.uid ? next() : res.status(403).json({ error: 'account token required' });
+  const acc = [auth(), account];
+  const deny = (res, code = 403, error = 'forbidden') => res.status(code).json({ error });
+  const str = (v, n) => typeof v === 'string' && v.trim() && v.length <= n;
+  const member = async req => {
+    const ws = await col('workspaces').findOne({ _id: req.params.ws });
+    return { ws, role: ws?.members.find(m => m.email === req.u.name)?.role };
+  };
+
+  app.get('/api/workspaces', acc, wrap(async (req, res) => {
+    const list = await col('workspaces').find({ 'members.email': req.u.name }).toArray();
+    for (const w of list) w.boards = await col('boards').find({ ws: w._id }).toArray();
+    res.json({ workspaces: list });
+  }));
+  app.post('/api/workspaces', acc, wrap(async (req, res) => {
+    if (!str(req.body.name, 60)) return deny(res, 400, 'name required');
+    const _id = crypto.randomUUID();
+    await col('workspaces').insertOne({ _id, name: req.body.name, members: [{ email: req.u.name, role: 'owner' }] });
+    res.json({ id: _id });
+  }));
+  app.post('/api/workspaces/:ws/members', acc, wrap(async (req, res) => {
+    const { email, role } = req.body;
+    if ((await member(req)).role !== 'owner') return deny(res);
+    if (!str(email, 100) || !['editor', 'commenter', 'viewer'].includes(role)) return deny(res, 400, 'invalid member');
+    const r = await col('workspaces').updateOne({ _id: req.params.ws, 'members.email': { $ne: email.toLowerCase() } }, { $push: { members: { email: email.toLowerCase(), role } } });
+    r.modifiedCount ? res.json({ ok: true }) : deny(res, 409, 'already a member');
+  }));
+  app.post('/api/workspaces/:ws/boards', acc, wrap(async (req, res) => {
+    if (!writers.includes((await member(req)).role)) return deny(res);
+    if (!str(req.body.name, 60)) return deny(res, 400, 'name required');
+    const _id = crypto.randomUUID();
+    await col('boards').insertOne({ _id, ws: req.params.ws, name: req.body.name, at: new Date() });
+    res.json({ board_id: _id });
+  }));
+  app.post('/api/boards/:id/open', acc, wrap(async (req, res) => {
+    const b = await col('boards').findOne({ _id: req.params.id });
+    const role = b?.ws ? (await col('workspaces').findOne({ _id: b.ws }))?.members.find(m => m.email === req.u.name)?.role : b?.owner === req.u.uid && 'owner';
+    role ? res.json({ token: sign({ b: b._id, role, name: req.u.name }) }) : deny(res);
+  }));
+
+}

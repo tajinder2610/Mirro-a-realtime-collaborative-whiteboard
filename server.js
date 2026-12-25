@@ -6,6 +6,7 @@ import * as Y from 'yjs';
 import { MongoClient, ObjectId, Binary } from 'mongodb';
 import { WebSocketServer } from 'ws';
 import { Server } from '@hocuspocus/server';
+import features from './features.js';
 
 const { MONGODB_URI, JWT_SECRET, PORT = 3000 } = process.env;
 if (!MONGODB_URI || !JWT_SECRET) throw new Error('MONGODB_URI and JWT_SECRET are required');
@@ -138,6 +139,7 @@ app.patch('/api/boards/:id/objects/:oid', auth(writers), wrap(async (req, res) =
   res.status(found ? 200 : 404).json(found ? { id: req.params.oid } : { error: 'not found' });
 }));
 
+features({ app, col, auth, wrap, withDoc, sign, writers, all });
 app.use(express.static('client/dist'));
 const server = http.createServer(app), wss = new WebSocketServer({ noServer: true });
 server.on('upgrade', (req, socket, head) => {
