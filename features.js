@@ -54,4 +54,21 @@ export default function features({ app, col, auth, wrap, withDoc, sign, writers,
     res.status(201).json({ mentions });
   }));
 
+  const snapshot = board => withDoc(board, m => m.toJSON()).then(objects => col('versions').insertOne({ board, objects, at: new Date() }));
+  app.get('/api/boards/:id/versions', auth(all), wrap(async (req, res) => {
+    res.json({ versions: await col('versions').find({ board: req.params.id }, { projection: { objects: 0 } }).sort({ at: -1 }).limit(20).toArray() });
+  }));
+  app.post('/api/boards/:id/versions', auth(writers), wrap(async (req, res) => {
+    res.json({ id: (await snapshot(req.params.id)).insertedId });
+  }));
+  app.post('/api/boards/:id/versions/:v/restore', auth(writers), wrap(async (req, res) => {
+    const v = ObjectId.isValid(req.params.v) && await col('versions').findOne({ _id: new ObjectId(req.params.v), board: req.params.id });
+    if (!v) return deny(res, 404, 'not found');
+    await snapshot(req.params.id);
+    await withDoc(req.params.id, m => {
+      m.clear();
+      for (const [id, o] of Object.entries(v.objects)) m.set(id, new Y.Map(Object.entries(o)));
+    });
+    res.json({ ok: true });
+  }));
 }
