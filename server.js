@@ -6,6 +6,7 @@ import * as Y from 'yjs';
 import { MongoClient, ObjectId, Binary } from 'mongodb';
 import { WebSocketServer } from 'ws';
 import { Server } from '@hocuspocus/server';
+import ai from './ai.js';
 import features from './features.js';
 
 const { MONGODB_URI, JWT_SECRET, PORT = 3000 } = process.env;
@@ -140,6 +141,7 @@ app.patch('/api/boards/:id/objects/:oid', auth(writers), wrap(async (req, res) =
 }));
 
 features({ app, col, auth, wrap, withDoc, sign, writers, all });
+ai({ app, col, auth, wrap, withDoc, writers, all });
 app.use(express.static('client/dist'));
 const server = http.createServer(app), wss = new WebSocketServer({ noServer: true });
 server.on('upgrade', (req, socket, head) => {
