@@ -27,3 +27,28 @@ Collections: `users`, `workspaces` (members and roles), `boards`, `updates` (inc
 
 REST checks the token's board and role. Non-writers get a read-only websocket.
 
+## Conflict resolution
+Yjs merges edits to different fields. Concurrent writes to the same field resolve deterministically by Yjs's internal ordering, not by clock time, so one value wins on every client.
+
+## Persistence
+Updates are batched each second into `updates`. Hocuspocus then stores a full snapshot and deletes updates older than 10 seconds before it. Loading applies the snapshot, then the remaining updates. Versions are full JSON copies.
+
+## AI edits and undo
+```mermaid
+sequenceDiagram
+  Browser->>API: start job
+  API->>Worker: queue
+  Worker->>Gemini: prompt
+  Worker->>Board: normal CRDT edit
+  Worker->>MongoDB: created ids, old positions
+  Browser->>API: undo job
+  API->>Board: delete created, restore positions
+```
+Browser undo tracks only the user's own edits, so AI changes are undone through the job record, which works for any editor.
+
+## Trade-offs
+- One process on free hosting, with cold starts.
+- Comments and job status are polled.
+- AI undo covers the latest canvas change; critique comments remain.
+- Share-link display names are unverified.
+- Tokens last 7 days and share links cannot be revoked.
