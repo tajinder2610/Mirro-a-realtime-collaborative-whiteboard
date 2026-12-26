@@ -1,0 +1,18 @@
+const call = async (path, token, body) => { const r = await fetch('http://localhost:3000/api/' + path, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: body && JSON.stringify(body) }); return { status: r.status, ...await r.json() }; };
+const check = (ok, m) => { console.log((ok ? 'PASS ' : 'FAIL ') + m); if (!ok) process.exitCode = 1; };
+const user = async n => { const email = `${n}${Date.now()}@t.local`; return { email, ...await call('register', '', { email, password: 'password123' }) }; };
+const a = await user('a'), b = await user('b'), c = await user('c');
+const ws = (await call('workspaces', a.token, { name: 'W' })).id;
+await call(`workspaces/${ws}/members`, a.token, { email: b.email, role: 'viewer' });
+const id = (await call(`workspaces/${ws}/boards`, a.token, { name: 'B' })).board_id;
+const open = u => call(`boards/${id}/open`, u.token, {});
+const t = (await open(a)).token, v = (await open(b)).token, p = `boards/${id}`;
+check((await open(c)).status === 403, 'non-member cannot open');
+check((await call(p + '/objects', v, { type: 'rect' })).status === 403, 'workspace viewer cannot write');
+const m = await call(p + '/comments', t, { oid: 'x', text: 'hi @sam' });
+check(m.mentions?.[0] === 'sam', 'comment mention stored');
+await call(p + '/objects', t, { type: 'rect' });
+const ver = (await call(p + '/versions', t, {})).id;
+await call(p + '/objects', t, { type: 'rect' });
+await call(`${p}/versions/${ver}/restore`, t, {});
+check((await call(p + '/objects', t)).objects.length === 1, 'version restore');
