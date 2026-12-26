@@ -56,7 +56,21 @@ const hp = Server.configure({
 });
 
 const app = express();
+const frontendUrl = process.env.FRONTEND_URL;
+const allowedOrigins = frontendUrl ? frontendUrl.split(',').map(origin => origin.trim()).filter(Boolean) : [];
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  if (origin && allowedOrigins.includes(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
+  }
+  if (req.method === 'OPTIONS') return res.sendStatus(204);
+  next();
+});
 app.use(express.json({ limit: '100kb' }));
+app.get('/healthz', (_req, res) => res.sendStatus(200));
 const wrap = f => (req, res) => f(req, res).catch(e => { console.error(e.message); res.status(500).json({ error: 'server error' }); });
 const auth = roles => (req, res, next) => {
   try { req.u = verify((req.headers.authorization || '').slice(7)); }
@@ -148,6 +162,7 @@ ai({ app, col, auth, wrap, withDoc, writers, all });
 app.use(express.static('client/dist'));
 const server = http.createServer(app), wss = new WebSocketServer({ noServer: true });
 server.on('upgrade', (req, socket, head) => {
+  if (allowedOrigins.length && !allowedOrigins.includes(req.headers.origin)) return socket.destroy();
   if (!req.url.startsWith('/ws')) return socket.destroy();
   wss.handleUpgrade(req, socket, head, ws => hp.handleConnection(ws, req));
 });

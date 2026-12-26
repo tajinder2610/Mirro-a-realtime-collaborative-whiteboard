@@ -3,11 +3,11 @@ import { createRoot } from 'react-dom/client';
 import { Stage, Layer, Group, Rect, Ellipse, Text, Arrow, Transformer } from 'react-konva';
 import * as Y from 'yjs';
 import { IndexeddbPersistence } from 'y-indexeddb';
-import { Home, Panel, call } from './extras.jsx';
+import { Home, Panel, apiUrl, call, websocketUrl } from './extras.jsx';
 import { Tools } from './tools.jsx';
 import { HocuspocusProvider } from '@hocuspocus/provider';
 
-const api = (path, body, token) => fetch('/api/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify(body) })
+const api = (path, body, token) => fetch(apiUrl(path), { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: JSON.stringify(body) })
   .then(async r => { const d = await r.json(); if (!r.ok) throw new Error(d.error); return d; });
 const link = (b, t) => `${location.origin}/#board=${b}&token=${t}`;
 
@@ -30,7 +30,7 @@ function Board({ id, token }) {
   const [view, setView] = useState({ x: 0, y: 0, scale: 1 });
   useEffect(() => {
     const doc = new Y.Doc(), map = doc.getMap('objects');
-    const provider = new HocuspocusProvider({ url: location.origin.replace(/^http/, 'ws') + '/ws', name: id, token, document: doc });
+    const provider = new HocuspocusProvider({ url: websocketUrl(), name: id, token, document: doc });
     const local = new IndexeddbPersistence(id, doc);
     const undo = new Y.UndoManager(map, { trackedOrigins: new Set(['me']) });
     const redraw = () => tick(n => n + 1);
@@ -50,7 +50,7 @@ function Board({ id, token }) {
     const p = world({ x: innerWidth / 2, y: innerHeight / 2 });
     map.set(crypto.randomUUID(), new Y.Map(Object.entries({ type, x: p.x - 80, y: p.y - 60, w: 160, h: 120, text: type === 'frame' ? 'Frame' : '' })));
   });
-  const get = path => fetch(`/api/boards/${id}/${path}`, { headers: { Authorization: 'Bearer ' + token } }).then(r => r.json());
+  const get = path => fetch(apiUrl(`boards/${id}/${path}`), { headers: { Authorization: 'Bearer ' + token } }).then(r => r.json());
   const runAi = async (kind, input) => {
     try {
       setStatus('queued');

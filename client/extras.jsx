@@ -1,6 +1,9 @@
 import React, { useEffect, useState } from 'react';
 
-export const call = (path, token, body) => fetch('/api/' + path, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: body && JSON.stringify(body) })
+const backendUrl = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
+export const apiUrl = path => `${backendUrl}/api/${path}`;
+export const websocketUrl = () => (backendUrl || location.origin).replace(/^http/, 'ws') + '/ws';
+export const call = (path, token, body) => fetch(apiUrl(path), { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: body && JSON.stringify(body) })
   .then(async r => { const d = await r.json(); if (!r.ok) throw new Error(d.error); return d; });
 const fail = e => alert(e.message);
 
