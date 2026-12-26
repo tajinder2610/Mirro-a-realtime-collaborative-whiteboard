@@ -1,0 +1,44 @@
+import * as Y from 'yjs';
+import WebSocket from 'ws';
+import { HocuspocusProvider } from '@hocuspocus/provider';
+const BASE = process.env.BASE || 'http://localhost:3000';
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const check = (ok, msg) => { console.log((ok ? 'PASS ' : 'FAIL ') + msg); if (!ok) process.exitCode = 1; };
+const call = (path, token, method = 'GET', body) => fetch(BASE + '/api/' + path, { method, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token }, body: body && JSON.stringify(body) });
+const s = await (await call('eval/session', '', 'POST')).json();
+const objects = `boards/${s.board_id}/objects`;
+const open = (token, base = BASE) => new Promise(res => {
+  const doc = new Y.Doc();
+  const p = new HocuspocusProvider({ url: base.replace(/^http/, 'ws') + '/ws', name: s.board_id, token, document: doc, WebSocketPolyfill: WebSocket, onSynced: () => res({ doc, p, map: doc.getMap('objects') }) });
+});
+const add = (c, key) => c.map.set(key, new Y.Map(Object.entries({ type: 'sticky', x: 0, y: 0, w: 1, h: 1, text: key })));
+for (const role of ['viewer', 'commenter']) check((await call(objects, s[role + '_token'], 'POST', { type: 'rect' })).status === 403, role + ' REST write is 403');
+const eds = await Promise.all(Array.from({ length: 10 }, () => open(s.editor_token)));
+eds.forEach((c, i) => { for (let n = 0; n < 50; n++) add(c, `${i}-${n}`); });
+await sleep(4000);
+check(eds.every(c => c.map.size === 500), '10 editors converge on 500 objects');
+if (process.env.BASE2) {
+  const other = await open(s.editor_token, process.env.BASE2);
+  await sleep(1500);
+  check(other.map.size === 500, 'second instance sees the same 500');
+  add(other, 'x'); await sleep(1500);
+  check(eds[0].map.has('x'), 'edit on second instance reaches the first');
+  other.map.delete('x'); await sleep(500); other.p.destroy();
+}
+const viewer = await open(s.viewer_token);
+add(viewer, 'bad'); await sleep(1000);
+check(!eds[0].map.has('bad'), 'viewer websocket write ignored');
+eds[0].p.disconnect(); await sleep(500);
+add(eds[0], 'offline'); add(eds[1], 'online');
+eds[0].p.connect(); await sleep(3000);
+check(eds.every(c => c.map.has('offline') && c.map.has('online')), 'offline edits merge on reconnect');
+const r = await call(objects, s.owner_token, 'POST', { type: 'rect', x: 5 });
+const { id } = await r.json(); await sleep(1000);
+check(r.status === 201 && eds[2].map.has(id), 'REST create reaches websocket clients');
+await call(`${objects}/${id}`, s.editor_token, 'PATCH', { text: 'hi' }); await sleep(1000);
+check(eds[3].map.get(id)?.get('text') === 'hi', 'REST patch reaches websocket clients');
+[...eds, viewer].forEach(c => c.p.destroy()); await sleep(4000);
+const n = (await (await call(objects, s.viewer_token)).json()).objects.length;
+check(n === 503, 'board reloads from MongoDB with ' + n + ' objects');
+console.log(`BOARD ${BASE}/#board=${s.board_id}&token=${s.owner_token}`);
+process.exit();
