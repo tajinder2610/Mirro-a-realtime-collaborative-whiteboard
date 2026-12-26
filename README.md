@@ -22,6 +22,34 @@ npm run seed            # test logins
 | `REDIS_URL` | Multi-instance sync and job queue |
 | `EXTERNAL_WORKER`, `SYNC_URL` | Run AI jobs with `npm run worker` |
 
+## Test logins
+`owner@mirro.test` and `editor@mirro.test`, password `mirro-demo-123` (after seeding).
+
+## Evaluation endpoints
+```
+curl -X POST localhost:3000/api/eval/session
+curl -H "Authorization: Bearer $TOKEN" localhost:3000/api/boards/$BOARD/objects
+curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"type":"sticky","text":"hi"}' localhost:3000/api/boards/$BOARD/objects
+```
+
+## Testing
+With the server running and eval hooks on: `npm test` (set `BASE2` for a second instance), `node features-test.js`, and `node ai-test.js` (start the server with `GEMINI_API_KEY=mock GEMINI_URL=http://localhost:4010`). `node perf.js` seeds a 2,000-object board.
+
+## Status
+| Requirement | State |
+|---|---|
+| M1 Workspaces, roles, share links | Implemented, API tested |
+| M2 Canvas | Implemented; editing controls not browser tested |
+| M3 Realtime and offline merge | Implemented, tested with 10 clients |
+| M4 Snapshots, history, load time | Implemented; 0.83 s local load of 2,000 objects |
+| M5 Comments and mentions | Implemented; notices are in-app only |
+| M6 AI facilitator | Implemented, tested against a mock only |
+| Export, templates, voice | Implemented, not browser tested |
+| Two-instance scaling | Implemented, tested locally |
+
+## Deploy on Render
+Build `npm install && npm run build`, start `node server.js`, and set the variables in the dashboard. Leave `EXTERNAL_WORKER` empty on the free tier.
+
 ## AI usage log
 | Tool | Used for |
 |---|---|
