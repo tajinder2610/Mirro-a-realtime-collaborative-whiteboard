@@ -9,11 +9,17 @@ import { Server } from '@hocuspocus/server';
 import { Redis } from '@hocuspocus/extension-redis';
 import ai from './ai.js';
 import features from './features.js';
+import { accountClaims, credentialsValid, registrationValid } from './account.js';
+import { BoardNotFound, lifecycle } from './lifecycle.js';
 
 const { MONGODB_URI, JWT_SECRET, PORT = 3000 } = process.env;
 if (!MONGODB_URI || !JWT_SECRET) throw new Error('MONGODB_URI and JWT_SECRET are required');
-const db = (await new MongoClient(MONGODB_URI).connect()).db();
+const mongo = await new MongoClient(MONGODB_URI).connect();
+const db = mongo.db();
 const col = n => db.collection(n);
+const hello = await db.admin().command({ hello: 1 });
+const transactions = !!(hello.setName || hello.msg === 'isdbgrid');
+const life = lifecycle(mongo, db, { transactions, enabled: process.env.ENABLE_SAFE_DELETION === 'true' });
 await col('users').createIndex({ email: 1 }, { unique: true });
 await col('updates').createIndex({ doc: 1, _id: 1 });
 
@@ -24,7 +30,14 @@ const canWrite = r => r === 'owner' || r === 'editor';
 let pending = [];
 async function flush() {
   const batch = pending; pending = [];
-  if (batch.length) await col('updates').insertMany(batch).catch(e => { pending = batch.concat(pending); console.error(e.message); });
+  const groups = new Map();
+  for (const update of batch) groups.set(update.doc, [...(groups.get(update.doc) || []), update]);
+  for (const [id, updates] of groups) {
+    try { await life.boardWrite(id, session => col('updates').insertMany(updates, { session })); }
+    catch (e) {
+      if (!(e instanceof BoardNotFound)) { pending = updates.concat(pending); console.error(e.message); }
+    }
+  }
 }
 setInterval(flush, 1000);
 
@@ -35,10 +48,12 @@ const hp = Server.configure({
   async onAuthenticate({ token, documentName, connection }) {
     const u = verify(token);
     if (u.b !== documentName) throw new Error('forbidden');
+    if (!await col('boards').findOne({ _id: documentName }, { projection: { _id: 1 } })) throw new Error('board not found');
     if (!canWrite(u.role)) connection.readOnly = true;
     return { user: u };
   },
   async onLoadDocument({ documentName, document }) {
+    if (!await col('boards').findOne({ _id: documentName }, { projection: { _id: 1 } })) throw new BoardNotFound();
     const snap = await col('snapshots').findOne({ _id: documentName });
     if (snap) Y.applyUpdate(document, snap.data.buffer);
     for await (const u of col('updates').find({ doc: documentName }).sort({ _id: 1 })) Y.applyUpdate(document, u.data.buffer);
@@ -48,12 +63,24 @@ const hp = Server.configure({
     await flush();
     const cut = ObjectId.createFromTime(Math.floor(Date.now() / 1000) - 10);
     const data = new Binary(Y.encodeStateAsUpdate(document));
-    await col('snapshots').updateOne({ _id: documentName }, { $set: { data, at: new Date() } }, { upsert: true });
-    const last = await col('versions').findOne({ board: documentName }, { sort: { at: -1 } });
-    if (!last || Date.now() - last.at > 300000) await col('versions').insertOne({ board: documentName, objects: document.getMap('objects').toJSON(), at: new Date() });
-    await col('updates').deleteMany({ doc: documentName, _id: { $lt: cut } });
+    try {
+      await life.boardWrite(documentName, async session => {
+        await col('snapshots').updateOne({ _id: documentName }, { $set: { data, at: new Date() } }, { upsert: true, session });
+        const last = await col('versions').findOne({ board: documentName }, { sort: { at: -1 }, session });
+        if (!last || Date.now() - last.at > 300000) await col('versions').insertOne({ board: documentName, objects: document.getMap('objects').toJSON(), at: new Date() }, { session });
+        await col('updates').deleteMany({ doc: documentName, _id: { $lt: cut } }, { session });
+      });
+    } catch (e) { if (!(e instanceof BoardNotFound)) throw e; }
   }
 });
+setInterval(async () => {
+  try {
+    const ids = [...hp.documents.keys()];
+    if (!ids.length) return;
+    const existing = new Set((await col('boards').find({ _id: { $in: ids } }, { projection: { _id: 1 } }).toArray()).map(b => b._id));
+    for (const id of ids) if (!existing.has(id)) hp.closeConnections(id);
+  } catch (e) { console.error('Board disconnect check:', e.message); }
+}, 1000);
 
 const app = express();
 const frontendUrl = process.env.FRONTEND_URL;
@@ -71,7 +98,10 @@ app.use((req, res, next) => {
 });
 app.use(express.json({ limit: '100kb' }));
 app.get('/healthz', (_req, res) => res.sendStatus(200));
-const wrap = f => (req, res) => f(req, res).catch(e => { console.error(e.message); res.status(500).json({ error: 'server error' }); });
+const wrap = f => (req, res) => f(req, res).catch(e => {
+  if (e instanceof BoardNotFound) return res.status(404).json({ error: e.message });
+  console.error(e.message); res.status(500).json({ error: 'server error' });
+});
 const auth = roles => (req, res, next) => {
   try { req.u = verify((req.headers.authorization || '').slice(7)); }
   catch { return res.status(401).json({ error: 'unauthorized' }); }
@@ -79,20 +109,20 @@ const auth = roles => (req, res, next) => {
   next();
 };
 const hash = (pw, salt) => crypto.scryptSync(pw, salt, 32);
-const creds = b => typeof b?.email === 'string' && typeof b?.password === 'string' && b.password.length >= 8;
 
 app.post('/api/register', wrap(async (req, res) => {
-  if (!creds(req.body)) return res.status(400).json({ error: 'email and password (8+ characters) required' });
-  const email = req.body.email.toLowerCase(), salt = crypto.randomBytes(16);
+  if (!registrationValid(req.body))
+    return res.status(400).json({ error: 'username, email and password (8+ characters) required' });
+  const email = req.body.email.trim().toLowerCase(), username = req.body.username.trim(), salt = crypto.randomBytes(16);
   try {
-    const r = await col('users').insertOne({ email, salt: salt.toString('hex'), hash: hash(req.body.password, salt).toString('hex') });
-    res.json({ token: sign({ uid: String(r.insertedId), name: email }) });
+    const r = await col('users').insertOne({ email, username, salt: salt.toString('hex'), hash: hash(req.body.password, salt).toString('hex') });
+    res.json({ token: sign(accountClaims({ _id: r.insertedId, email, username })) });
   } catch (e) { if (e.code !== 11000) throw e; res.status(409).json({ error: 'email already registered' }); }
 }));
 app.post('/api/login', wrap(async (req, res) => {
-  const u = creds(req.body) && await col('users').findOne({ email: req.body.email.toLowerCase() });
+  const u = credentialsValid(req.body) && await col('users').findOne({ email: req.body.email.trim().toLowerCase() });
   if (!u || !crypto.timingSafeEqual(hash(req.body.password, Buffer.from(u.salt, 'hex')), Buffer.from(u.hash, 'hex'))) return res.status(401).json({ error: 'invalid credentials' });
-  res.json({ token: sign({ uid: String(u._id), name: u.email }) });
+  res.json({ token: sign(accountClaims(u)) });
 }));
 
 async function newBoard(owner) {
@@ -122,6 +152,7 @@ if (process.env.ENABLE_EVAL_HOOKS === 'true') app.post('/api/eval/session', wrap
 }));
 
 async function withDoc(id, fn) {
+  if (!await col('boards').findOne({ _id: id }, { projection: { _id: 1 } })) throw new BoardNotFound();
   const c = await hp.openDirectConnection(id, {});
   try { let out; await c.transact(d => { out = fn(d.getMap('objects')); }); return out; }
   finally { await c.disconnect(); }
@@ -157,12 +188,13 @@ app.patch('/api/boards/:id/objects/:oid', auth(writers), wrap(async (req, res) =
   res.status(found ? 200 : 404).json(found ? { id: req.params.oid } : { error: 'not found' });
 }));
 
-features({ app, col, auth, wrap, withDoc, sign, writers, all });
-ai({ app, col, auth, wrap, withDoc, writers, all });
+const cleanupJobs = ai({ app, col, auth, wrap, withDoc, writers, all, boardWrite: life.boardWrite });
+features({ app, col, auth, wrap, withDoc, sign, writers, all, life, cleanupJobs, disconnect: id => hp.closeConnections(id) });
 app.use(express.static('client/dist'));
 const server = http.createServer(app), wss = new WebSocketServer({ noServer: true });
 server.on('upgrade', (req, socket, head) => {
-  if (allowedOrigins.length && !allowedOrigins.includes(req.headers.origin)) return socket.destroy();
+  const sameOrigin = req.headers.origin && (() => { try { return new URL(req.headers.origin).host === req.headers.host; } catch { return false; } })();
+  if (allowedOrigins.length && !sameOrigin && !allowedOrigins.includes(req.headers.origin)) return socket.destroy();
   if (!req.url.startsWith('/ws')) return socket.destroy();
   wss.handleUpgrade(req, socket, head, ws => hp.handleConnection(ws, req));
 });

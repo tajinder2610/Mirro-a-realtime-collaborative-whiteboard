@@ -21,9 +21,22 @@ npm run seed            # test logins
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | AI features |
 | `REDIS_URL` | Multi-instance sync and job queue |
 | `EXTERNAL_WORKER`, `SYNC_URL` | Run AI jobs with `npm run worker` |
+| `ENABLE_SAFE_DELETION` | Set to `true` only after every server and worker using the database has been upgraded; requires MongoDB transactions |
 
 ## Test logins
 `owner@mirro.test` and `editor@mirro.test`, password `mirro-demo-123` (after seeding).
+
+New accounts require a username, email and password. Existing accounts without a username continue to display their email. Workspace membership remains tied to email.
+
+The browser stores the current account and board tokens in tab-scoped session storage. Logout removes those tokens and prevents Back from restoring that tab's session; it does not revoke already issued server tokens or remove the offline board cache. After logout, open a fresh tab to use a guest share link.
+
+On a board, select Connector and choose two canvas points, or select two shapes and use Connect. Escape cancels the point connector. Delete removes selected objects; Ctrl+Z (Cmd+Z on macOS) undoes local edits. Double-click or double-tap a shape to edit its full text; displayed and exported text may be truncated.
+
+The interface uses a dark theme. Board exports use the same dark canvas, shape and text colors.
+
+Owners can delete boards and workspaces after confirmation when deletion is enabled. Workspace deletion also removes its boards and their MongoDB data. Deleted boards disconnect collaborators; tokens no longer reconnect. Offline IndexedDB caches on collaborators' devices are not remotely erased. Newly queued Redis jobs contain only job IDs; if a job is already running, its queue entry may remain until the updated worker finishes.
+
+Deletion is disabled by default. Before setting `ENABLE_SAFE_DELETION=true`, upgrade or stop **every** web process and AI worker sharing the database, including other deployments, and drain old Redis jobs, which may contain board data. Older processes do not honor the write fence and can recreate deleted data. MongoDB must be a replica set or sharded deployment with transaction support. The controls remain disabled on unsupported databases or until enabled.
 
 ## Evaluation endpoints
 ```
@@ -33,7 +46,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 ```
 
 ## Testing
-With the server running and eval hooks on: `npm test` (set `BASE2` for a second instance), `node features-test.js`, and `node ai-test.js` (start the server with `GEMINI_API_KEY=mock GEMINI_URL=http://localhost:4010`). `node perf.js` seeds a 2,000-object board.
+Run `npm run test:unit` for focused tests without a database. Set `TEST_MONGO_URI` to a transaction-capable MongoDB connection to also run the deletion race test; it creates and drops a uniquely named test database. With a disposable database, the server running and eval hooks on: `npm test` (set `BASE2` for a second instance), `node features-test.js`, and `node ai-test.js` (start the server with `GEMINI_API_KEY=mock GEMINI_URL=http://localhost:4010`). `node perf.js` seeds a 2,000-object board.
 
 ## Status
 | Requirement | State |
@@ -52,6 +65,8 @@ The `render.yaml` blueprint creates the backend in Singapore. Connect the reposi
 
 ## Deploy the frontend on Vercel
 Import the repository into Vercel; `vercel.json` sets the build command and output directory. Set `VITE_API_URL` to the deployed Render service origin (for example, `https://mirro-api.onrender.com`, with no trailing slash) before deploying. Redeploy after setting it. Set the Render `FRONTEND_URL` to the Vercel production origin; for Vercel preview deployments, add the preview origin to the comma-separated list as needed.
+
+Deploy the backend and frontend from the same revision. The updated workspace response includes the current member's `role`; an older backend does not provide it. Deployment configuration alone does not publish changes: trigger and verify both services.
 
 Vercel serves this static frontend through its global edge network. The `sin1` region setting in `vercel.json` applies to Vercel Functions, but this project has no functions; Singapore is selectable for the Render backend.
 

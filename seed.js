@@ -5,7 +5,7 @@ const call = async (path, body, token) => {
   return { status: r.status, ...await r.json() };
 };
 const account = async email => {
-  const body = { email, password: 'mirro-demo-123' };
+  const body = { email, username: email.split('@')[0], password: 'mirro-demo-123' };
   const r = await call('register', body);
   return (r.status === 409 ? await call('login', body) : r).token;
 };

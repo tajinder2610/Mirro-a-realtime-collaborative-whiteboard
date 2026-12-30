@@ -49,11 +49,11 @@ function apply(map, job, out) {
   return { created, before };
 }
 
-export function makeRunner({ col, withDoc }) {
+export function makeRunner({ col, withDoc, boardWrite }) {
   const set = (_id, v) => col('jobs').updateOne({ _id }, { $set: v });
   async function run(job) {
     try {
-      await set(job._id, { status: 'thinking' });
+      if (!(await set(job._id, { status: 'thinking' })).matchedCount) return;
       const items = await withDoc(job.board, m => Object.entries(m.toJSON())
         .filter(([id]) => job.kind !== 'cluster' || job.ids.includes(id))
         .map(([id, o]) => ({ id, type: o.type, text: o.text, from: o.from, to: o.to })));
@@ -64,7 +64,7 @@ export function makeRunner({ col, withDoc }) {
       if (job.kind === 'critique') {
         const known = new Set(items.map(o => o.id));
         const notes = out.comments.filter(c => known.has(c.id)).slice(0, 20).map(c => ({ board: job.board, oid: c.id, parent: null, text: String(c.text).slice(0, 2000), by: 'AI', mentions: [] }));
-        if (notes.length) await col('comments').insertMany(notes);
+        if (notes.length) await boardWrite(job.board, session => col('comments').insertMany(notes, { session }));
       } else result = await withDoc(job.board, m => apply(m, job, out));
       await set(job._id, { status: 'done', ...result });
     } catch (e) { await set(job._id, { status: 'failed', error: e.message }); }
@@ -72,16 +72,16 @@ export function makeRunner({ col, withDoc }) {
   return run;
 }
 
-export default function ai({ app, col, auth, wrap, withDoc, writers, all }) {
+export default function ai({ app, col, auth, wrap, withDoc, writers, all, boardWrite }) {
   const jobs = col('jobs');
   const set = (_id, v) => jobs.updateOne({ _id }, { $set: v });
-  const run = makeRunner({ col, withDoc });
+  const run = makeRunner({ col, withDoc, boardWrite });
   const { REDIS_URL, EXTERNAL_WORKER } = process.env;
   let queue;
   if (REDIS_URL) {
     const connection = new IORedis(REDIS_URL, { maxRetriesPerRequest: null });
     queue = new Queue('ai', { connection });
-    if (!EXTERNAL_WORKER) new Worker('ai', j => run(j.data), { connection });
+    if (!EXTERNAL_WORKER) new Worker('ai', async j => { const job = await jobs.findOne({ _id: j.data.id || j.data._id }); if (job) await run(job); }, { connection });
   }
   const find = req => jobs.findOne({ _id: req.params.job, board: req.params.id });
   app.post('/api/boards/:id/ai', auth(writers), wrap(async (req, res) => {
@@ -89,8 +89,11 @@ export default function ai({ app, col, auth, wrap, withDoc, writers, all }) {
     const { kind, input = '', ids = [] } = req.body;
     if (!Object.hasOwn(PROMPTS, kind) || typeof input !== 'string' || !Array.isArray(ids)) return res.status(400).json({ error: 'invalid request' });
     const job = { _id: crypto.randomUUID(), board: req.params.id, kind, input: input.slice(0, 500), ids, status: 'queued', at: new Date() };
-    await jobs.insertOne(job);
-    if (queue) await queue.add('job', job, { removeOnComplete: true, removeOnFail: true });
+    await boardWrite(req.params.id, session => jobs.insertOne(job, { session }));
+    if (queue) {
+      const queued = await queue.add('job', { id: job._id }, { jobId: job._id, removeOnComplete: true, removeOnFail: true });
+      if (!await jobs.findOne({ _id: job._id })) await queued.remove();
+    }
     else run(job).catch(e => console.error(e.message));
     res.json({ job: job._id });
   }));
@@ -111,4 +114,13 @@ export default function ai({ app, col, auth, wrap, withDoc, writers, all }) {
     await set(j._id, { status: 'undone' });
     res.json({ ok: true });
   }));
+  return async ids => {
+    if (!queue) return [];
+    const failures = [];
+    for (const id of ids) {
+      try { const job = await queue.getJob(id); if (job) await job.remove(); }
+      catch (e) { console.error('Unable to remove queued job:', e.message); failures.push(id); }
+    }
+    return failures;
+  };
 }

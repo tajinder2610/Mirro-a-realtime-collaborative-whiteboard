@@ -6,10 +6,13 @@ import { Worker } from 'bullmq';
 import { MongoClient } from 'mongodb';
 import { HocuspocusProvider } from '@hocuspocus/provider';
 import { makeRunner } from './ai.js';
+import { lifecycle } from './lifecycle.js';
 
 const { MONGODB_URI, JWT_SECRET, REDIS_URL, SYNC_URL = 'ws://localhost:3000/ws' } = process.env;
 if (!MONGODB_URI || !JWT_SECRET || !REDIS_URL) throw new Error('MONGODB_URI, JWT_SECRET and REDIS_URL are required');
-const db = (await new MongoClient(MONGODB_URI).connect()).db();
+const mongo = await new MongoClient(MONGODB_URI).connect();
+const db = mongo.db();
+const hello = await db.admin().command({ hello: 1 });
 
 async function withDoc(board, fn) {
   const doc = new Y.Doc();
@@ -27,9 +30,12 @@ async function withDoc(board, fn) {
       await new Promise(r => setTimeout(r, 100));
     }
     return out;
-  } finally { provider.destroy(); doc.destroy(); }
+  } finally { if (provider) { provider.destroy(); provider.configuration.websocketProvider.destroy(); } doc.destroy(); }
 }
 
-const run = makeRunner({ col: n => db.collection(n), withDoc });
-new Worker('ai', j => run(j.data), { connection: new IORedis(REDIS_URL, { maxRetriesPerRequest: null }) });
+const run = makeRunner({ col: n => db.collection(n), withDoc, boardWrite: lifecycle(mongo, db, { transactions: !!(hello.setName || hello.msg === 'isdbgrid') }).boardWrite });
+new Worker('ai', async j => {
+  const job = await db.collection('jobs').findOne({ _id: j.data.id || j.data._id });
+  if (job) await run(job);
+}, { connection: new IORedis(REDIS_URL, { maxRetriesPerRequest: null }) });
 console.log('AI worker ready');

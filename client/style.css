@@ -1,0 +1,100 @@
+:root {
+  color-scheme: dark;
+  --page: #090f1c;
+  --surface: #111b2c;
+  --surface-raised: #18253a;
+  --surface-hover: #243650;
+  --border: #2b3c55;
+  --text: #edf3ff;
+  --muted: #a4b4cd;
+  --accent: #b7caff;
+}
+* { box-sizing: border-box; border-radius: 0 !important; }
+body { margin: 0; font-family: "Segoe UI", Arial, sans-serif; color: var(--text); background: var(--page); }
+html, body, .tools-panel, .edit-modal textarea { scrollbar-width: none; -ms-overflow-style: none; }
+html::-webkit-scrollbar, body::-webkit-scrollbar, .tools-panel::-webkit-scrollbar, .edit-modal textarea::-webkit-scrollbar { display: none; }
+button, input, textarea { font: inherit; }
+button { cursor: pointer; border: 1px solid #3a4d68; background: var(--surface-raised); color: var(--text); padding: 8px 12px; }
+button:not(:disabled):hover { background: var(--surface-hover); border-color: #7089b4; }
+button:disabled { cursor: not-allowed; opacity: .48; }
+:focus-visible { outline: 2px solid #a9c5ff; outline-offset: 2px; }
+button.primary { background: #294475; color: #fff; border-color: #688fd6; font-weight: 650; }
+button.primary:not(:disabled):hover { background: #385996; }
+input, textarea { border: 1px solid #41536e; padding: 10px; color: var(--text); background: #0c1524; }
+input::placeholder, textarea::placeholder { color: #94a5bf; }
+.eyebrow { margin: 0; color: var(--accent); font-size: 11px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }
+.brand { display: inline-flex; align-items: center; gap: 9px; padding: 7px 14px; background: #1b3054; color: #fff; border: 1px solid #5879b1; font-size: 20px; font-weight: 800; letter-spacing: -.03em; text-decoration: none; }
+.brand::before { content: ""; width: 10px; height: 10px; background: #b7caff; box-shadow: 4px 4px 0 #668bd4; margin-right: 4px; }
+.navbar { height: 56px; width: 100%; padding: 8px 20px; display: flex; gap: 12px; justify-content: space-between; align-items: center; overflow: hidden; background: #0d1625; border-bottom: 1px solid var(--border); }
+.nav-brand { display: flex; align-items: center; gap: 16px; min-width: 0; }
+.navbar .brand, .nav-user button { flex-shrink: 0; }
+.navbar .brand { padding-block: 5px; font-size: 24px; line-height: 1.15; }
+.nav-user { display: flex; flex: 1; justify-content: flex-end; align-items: center; gap: 12px; min-width: 0; overflow: hidden; }
+.nav-user span { color: #d3dded; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav-user button { padding: 7px 12px; }
+.auth-page { min-height: 100vh; display: grid; place-items: center; padding: 32px 20px; background: radial-gradient(ellipse at 18% 0%, #1a2c4c 0%, transparent 48%), var(--page); }
+.auth-layout { width: min(100%, 440px); display: grid; grid-template-columns: 1fr; border: 1px solid #344763; background: var(--surface); box-shadow: 0 24px 70px #0007; }
+.auth-card { min-width: 0; padding: 48px; display: grid; align-content: center; gap: 14px; }
+.auth-brand { justify-self: center; margin-bottom: 12px; padding: 10px 20px; font-size: 32px; }
+.auth-brand::before { width: 15px; height: 15px; }
+.auth-card label { display: grid; gap: 7px; color: #d4dfef; font-size: 13px; font-weight: 600; }
+.auth-card input { width: 100%; min-height: 44px; }
+.auth-card .primary { min-height: 44px; margin-top: 4px; }
+.text-button { border: 0; padding: 8px 0; background: transparent; color: var(--accent); text-align: left; }
+.text-button:not(:disabled):hover { background: transparent; color: #d7e3ff; text-decoration: underline; }
+.form-error { color: #ff9ca6; overflow-wrap: anywhere; }
+.workspaces { max-width: 1500px; margin: 0 auto; padding: 42px 32px; }
+.workspace-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 28px; }
+.workspace-heading h1 { margin: 5px 0; font-size: 32px; letter-spacing: -.04em; }
+.workspace-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 16px; }
+.workspace-card { padding: 20px; border: 1px solid var(--border); background: var(--surface); min-width: 0; box-shadow: 0 8px 24px #0002; }
+.card-kicker { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+.card-kicker span:last-child:not(:first-child) { color: var(--accent); letter-spacing: .03em; text-transform: capitalize; }
+.workspace-card h2 { margin: 12px 0 18px; font-size: 20px; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.workspace-actions { display: flex; gap: 6px; align-items: center; }
+.workspace-actions button { min-width: 0; padding: 8px; white-space: nowrap; font-size: 13px; }
+.workspace-actions .workspace-delete { margin-left: auto; display: grid; place-items: center; flex-shrink: 0; }
+button.danger { background: #8d2939; border-color: #ce5361; color: #fff; }
+button.danger:not(:disabled):hover { background: #ad3648; border-color: #f18690; }
+.board-list { display: grid; gap: 8px; margin-top: 16px; }
+.board-row { display: flex; gap: 6px; min-width: 0; }
+.board-list .board-open { flex: 1; min-width: 0; text-align: left; background: #1a2940; overflow-wrap: anywhere; }
+.board-list .board-open:not(:disabled):hover { background: #263b59; }
+.empty-boards { margin: 0; padding: 12px; border: 1px dashed #3a4c65; color: var(--muted); font-size: 13px; }
+.bar { position: fixed; top: 56px; left: 0; right: 0; height: 48px; z-index: 2; display: flex; align-items: center; gap: 4px; padding: 5px 8px; background: #111b2c; border-bottom: 1px solid var(--border); }
+.bar button { flex: 0 1 auto; min-width: 0; white-space: nowrap; padding: 7px clamp(2px, .7vw, 10px); background: #1a2940; font-size: clamp(8px, 1.5vw, 14px); }
+.bar button::after { display: block; content: attr(data-label); height: 0; overflow: hidden; visibility: hidden; font-weight: bold; }
+.bar button:not(:disabled):hover { background: #1a2940; font-weight: bold; cursor: pointer; }
+.bar button[aria-pressed="true"], .bar button[aria-pressed="true"]:not(:disabled):hover { background: #294475; border-color: #8aaff3; }
+.guidance { position: absolute; top: 50px; left: 8px; padding: 8px 10px; background: #1b2b45; border: 1px solid #6888b8; color: var(--text); font-size: 13px; }
+.board-screen { position: fixed; inset: 0; overflow: hidden; }
+.canvas { margin-top: 48px; background: var(--board-background); }
+.tools-panel { position: fixed; top: 104px; right: 0; z-index: 1; width: min(280px, 42vw); max-width: 100vw; max-height: calc(100vh - 104px); overflow-y: auto; overflow-x: hidden; overflow-wrap: anywhere; padding: 16px; background: #111b2c; border: 1px solid var(--border); border-top: 0; box-shadow: 0 12px 30px #0005; font-size: 13px; }
+.tools-panel section { border-bottom: 1px solid var(--border); padding: 0 0 14px; margin-bottom: 14px; }
+.tools-panel section:last-child { border-bottom: 0; padding-bottom: 0; margin-bottom: 0; }
+.tools-panel h3 { margin: 0 0 10px; color: #aebed6; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; }
+.tools-panel button { max-width: 100%; margin: 0 4px 4px 0; padding: 6px 8px; overflow-wrap: anywhere; font-size: 12px; }
+.board-stats { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 10px; }
+.board-stats span { padding: 3px 6px; border: 1px solid #3a4d68; color: #d8e4f6; font-size: 11px; }
+.comment { overflow-wrap: anywhere; margin-top: 8px; color: #d2deee; }
+.replies { margin-left: 12px; }
+.modal-backdrop { position: fixed; inset: 0; z-index: 3; display: grid; place-items: center; padding: 20px; background: #020611c9; }
+.edit-modal { width: min(700px, 100%); background: #142034; border: 1px solid #405474; box-shadow: 0 20px 60px #0008; padding: 24px; display: grid; gap: 16px; }
+.edit-modal h2 { margin: 0; }
+.edit-modal textarea { width: 100%; min-height: 260px; resize: vertical; }
+.edit-modal div { display: flex; justify-content: flex-end; gap: 8px; }
+@media (max-width: 700px) {
+  .auth-card { padding: 26px 24px; }
+}
+@media (max-width: 480px) {
+  .navbar { padding-inline: 12px; }
+  .workspaces { padding: 24px 16px; }
+  .workspace-heading h1 { font-size: 24px; }
+  .workspace-heading button { padding: 8px; }
+  .workspace-card { padding: 16px; }
+  .workspace-actions { gap: 3px; }
+  .workspace-actions button { padding: 6px 4px; font-size: clamp(10px, 3vw, 13px); }
+  .bar { gap: 2px; padding: 4px; }
+  .bar button { font-size: clamp(6px, 2vw, 8px); padding-inline: 1px; }
+  .tools-panel { padding: 10px; }
+}
