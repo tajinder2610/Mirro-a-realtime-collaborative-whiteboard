@@ -10,6 +10,8 @@ test('owner deletion fences concurrent writes and removes associated records', {
   const col = name => db.collection(name), life = lifecycle(client, db, { enabled: true });
   const owner = { uid: 'owner', email: 'owner@example.test' }, editor = { uid: 'editor', email: 'editor@example.test' };
   try {
+    const unrelated = { _id: 'workspace', board: 'other', value: 'preserve' };
+    await col('other_project_data').insertOne(unrelated);
     await col('workspaces').insertOne({ _id: 'workspace', members: [{ email: owner.email, role: 'owner' }, { email: editor.email, role: 'editor' }] });
     await col('boards').insertMany([{ _id: 'board', ws: 'workspace' }, { _id: 'other', ws: 'workspace' }]);
     for (const name of ['versions', 'comments', 'jobs']) await col(name).insertOne({ board: 'other' });
@@ -57,6 +59,7 @@ test('owner deletion fences concurrent writes and removes associated records', {
     await creation;
     assert.deepEqual((await deletingWorkspace).map(board => board.id), ['created-in-flight']);
     assert.equal(await col('boards').countDocuments({ _id: 'created-in-flight' }), 0);
+    assert.deepEqual(await col('other_project_data').findOne({ _id: unrelated._id }), unrelated);
   } finally {
     try { await db.dropDatabase(); }
     finally { await client.close(); }

@@ -21,7 +21,7 @@ npm run seed            # test logins
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | AI features |
 | `REDIS_URL` | Multi-instance sync and job queue |
 | `EXTERNAL_WORKER`, `SYNC_URL` | Run AI jobs with `npm run worker` |
-| `ENABLE_SAFE_DELETION` | Set to `true` only after every server and worker using the database has been upgraded; requires MongoDB transactions |
+| `ENABLE_SAFE_DELETION` | Set to `true` only after every process writing Mirro data has been upgraded or stopped; requires MongoDB transactions |
 
 ## Test logins
 `owner@mirro.test` and `editor@mirro.test`, password `mirro-demo-123` (after seeding).
@@ -36,7 +36,9 @@ The interface uses a dark theme. Board exports use the same dark canvas, shape a
 
 Owners can delete boards and workspaces after confirmation when deletion is enabled. Workspace deletion also removes its boards and their MongoDB data. Deleted boards disconnect collaborators; tokens no longer reconnect. Offline IndexedDB caches on collaborators' devices are not remotely erased. Newly queued Redis jobs contain only job IDs; if a job is already running, its queue entry may remain until the updated worker finishes.
 
-Deletion is disabled by default. Before setting `ENABLE_SAFE_DELETION=true`, upgrade or stop **every** web process and AI worker sharing the database, including other deployments, and drain old Redis jobs, which may contain board data. Older processes do not honor the write fence and can recreate deleted data. MongoDB must be a replica set or sharded deployment with transaction support. The controls remain disabled on unsupported databases or until enabled.
+Mirro can share a MongoDB database with another application that uses different collections. Mirro uses `users`, `workspaces`, `boards`, `updates`, `snapshots`, `versions`, `comments`, and `jobs`; keep these collection names exclusive to Mirro. This is a naming convention, not a database permission boundary. If the applications also share Redis, avoid sharing Mirro's BullMQ `ai` queue.
+
+Deletion is disabled by default. Before setting `ENABLE_SAFE_DELETION=true`, upgrade or stop **every** web process and AI worker that can write Mirro's collections, including other Mirro deployments, and finish or drain old Mirro Redis jobs, which may contain board data. An unrelated application using separate collections does not need to be upgraded. Older Mirro writers do not honor the write fence and can recreate deleted data. MongoDB must be a replica set or sharded deployment with transaction support. The controls remain disabled on unsupported databases or until enabled.
 
 ## Evaluation endpoints
 ```
@@ -71,6 +73,8 @@ Deploy the backend and frontend from the same revision. The updated workspace re
 Vercel serves this static frontend through its global edge network. The `sin1` region setting in `vercel.json` applies to Vercel Functions, but this project has no functions; Singapore is selectable for the Render backend.
 
 ## AI usage log
-| Tool | Used for |
-|---|---|
-| Claude | Generated the application code, tests and documentation. The commit history is a staged replay of the finished code, not the order it was written in. |
+
+| Where | How AI was used | How it was checked |
+|---|---|---|
+| Development | Claude (Anthropic) helped plan the architecture and generate the first version of the server, client, tests and these documents | Code was run, tested and reviewed by the author |
+| Runtime | Google Gemini performs clustering, diagrams, summaries and critique | Output is parsed as JSON and applied as normal board edits |
